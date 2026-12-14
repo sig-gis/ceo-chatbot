@@ -10,13 +10,13 @@ llm:
   models:
     gemini:
       base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-      model: gemini-2.5-flash
+      model: gemini-3.5-flash-lite
       api_key_env: GEMINI_API_KEY
       context_window: 1000000
       max_output_tokens: 8192
       temperature: 0.2
       timeout: 60
-      fallback: [gemini-2.0-flash]   # fallback names reuse this entry's base_url and api_key_env
+      fallback: [gemini-3.6-flash]   # fallback names reuse this entry's base_url and api_key_env
     deepseek-flash:
       base_url: https://api.deepseek.com
       model: deepseek-flash
@@ -26,14 +26,14 @@ llm:
       json_mode: true          # JSON output mode for the interpreter
     anthropic:
       base_url: https://api.anthropic.com/v1/
-      model: claude-sonnet-5-5
+      model: claude-haiku-5-5
       api_key_env: ANTHROPIC_API_KEY
       context_window: 1000000
       max_output_tokens: 8192
       temperature: null        # Anthropic rejects temperature (Claude 4.7+); omit it
     openai:
       base_url: https://api.openai.com/v1
-      model: gpt-6.1-sol
+      model: gpt-6-luna
       api_key_env: OPENAI_API_KEY
       context_window: 1050000
       max_output_tokens: 8192
