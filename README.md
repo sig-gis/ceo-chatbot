@@ -1036,27 +1036,26 @@ The chatbot downloads the index from GCS when it starts, so build the index firs
 **CPU pipeline** (ingest docs, then build the FAISS index):
 
 ```bash
-docker compose --profile jobs run --rm pipeline
+docker compose --profile jobs up
 ```
 
 The `jobs` profile starts only the one-shot jobs. This command runs the ingest job first and waits for it to
-finish. Then it runs the pipeline job and exits with the pipeline's exit code, which is
-useful in CI. `--rm` removes the pipeline container when it finishes. The last line printed is the GCS path of the uploaded index.
+finish. Then it runs the pipeline job. The command ends when both jobs have exited. The last line printed is the GCS path of the uploaded index.
 
 **GPU pipeline** (same pipeline, CUDA-accelerated):
 
 ```bash
-docker compose --profile jobs-gpu run --rm pipeline-gpu
+docker compose --profile jobs-gpu up
 ```
 
 You should see `Using device: cuda` near the start, and the last line is the GCS path of the uploaded index.
 
-**Run a single job.** `--no-deps` skips the ingest job:
+**Run a single job.** Name the service. `--no-deps` skips the ingest job:
 
 ```bash
-docker compose --profile jobs run --rm ingest
-docker compose --profile jobs run --rm --no-deps pipeline
-docker compose --profile jobs-gpu run --rm --no-deps pipeline-gpu
+docker compose up ingest
+docker compose up --no-deps pipeline
+docker compose up --no-deps pipeline-gpu
 ```
 
 #### Step 2: Start the chatbot (`chatbot` or `local-llm`)
