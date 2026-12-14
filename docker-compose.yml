@@ -1,0 +1,163 @@
+# docker-compose.yml
+#
+# Orchestrates the three CEO chatbot services for local development.
+#
+# Usage:
+#
+#   Every service has a profile, so pass --profile with `up`.
+#
+#   Start the chatbot only:
+#     docker compose --profile chatbot up
+#
+#   Start the chatbot plus the local Ollama inference server (needs an NVIDIA GPU):
+#     docker compose --profile local-llm up
+#
+#   Switch the chatbot's model without rebuilding: edit active_model in
+#   conf/base/rag_config.yml (mounted into the container), then:
+#     docker compose restart chatbot
+#
+#   Run the full CPU pipeline (ingest then build-index), then exit:
+#     docker compose --profile jobs run --rm pipeline
+#
+#   Run the full GPU pipeline (ingest then build-index-gpu), then exit:
+#     docker compose --profile jobs-gpu run --rm pipeline-gpu
+#
+#   Run a single job (--no-deps skips ingest):
+#     docker compose --profile jobs run --rm ingest
+#     docker compose --profile jobs run --rm --no-deps pipeline
+#
+#   Rebuild all images after code changes:
+#     docker compose --profile '*' build
+#     docker compose --profile chatbot up --build
+#
+#   Stop and remove all containers, including job and inference containers:
+#     docker compose --profile '*' down
+#
+# Credentials:
+#   All three services need access to Google Cloud. The compose file reads
+#   GOOGLE_APPLICATION_CREDENTIALS from .env and mounts that file into each
+#   container at /gcp/adc.json. The value must be an absolute path -- tilde
+#   (~) is not expanded by Docker Compose.
+#
+#   Example .env entry (Linux/macOS):
+#     GOOGLE_APPLICATION_CREDENTIALS=/home/yourname/.config/gcloud/application_default_credentials.json
+
+services:
+  ingest:
+    image: ceo-ingest-docs:latest
+    build:
+      context: .
+      dockerfile: services/ceo_ingest_docs/Dockerfile
+    env_file: .env
+    volumes:
+      - "${GOOGLE_APPLICATION_CREDENTIALS}:/gcp/adc.json:ro"
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
+    # ingest is a one-shot job. It runs in the "jobs" and "jobs-gpu" profiles
+    # so it can be shared as a prerequisite for both pipeline variants.
+    profiles: [jobs, jobs-gpu, ingest]
+    restart: "no"
+
+  pipeline:
+    image: ceo-build-index:latest
+    build:
+      context: .
+      dockerfile: services/ceo_build_index/Dockerfile
+    env_file: .env
+    volumes:
+      - "${GOOGLE_APPLICATION_CREDENTIALS}:/gcp/adc.json:ro"
+      # Uncomment to reuse a locally cached doc store and avoid re-downloading
+      # from GCS on every run:
+      # - "./data:/app/data"
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
+    profiles: [jobs]
+    restart: "no"
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+
+  pipeline-gpu:
+    image: ceo-build-index-gpu:latest
+    build:
+      context: .
+      dockerfile: services/ceo_build_index_gpu/Dockerfile
+    env_file: .env
+    volumes:
+      - "${GOOGLE_APPLICATION_CREDENTIALS}:/gcp/adc.json:ro"
+      # Reuse the host's HuggingFace cache so the embedding model is downloaded once.
+      - "${HOME}/.cache/huggingface:/root/.cache/huggingface"
+      # - "./data:/app/data"
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
+    profiles: [jobs-gpu]
+    restart: "no"
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  chatbot:
+    image: ceo-rag-chatbot:latest
+    build:
+      context: .
+      dockerfile: services/ceo_rag_chatbot/Dockerfile
+    profiles: [chatbot, local-llm]
+    ports:
+      - "8080:8080"
+    env_file: .env
+    volumes:
+      - "${GOOGLE_APPLICATION_CREDENTIALS}:/gcp/adc.json:ro"
+      # Mount the config so changing active_model only needs
+      # `docker compose restart chatbot`, not an image rebuild.
+      - "./conf:/app/conf:ro"
+      # Reuse the host's HuggingFace cache so the embedding model is downloaded once.
+      - "${HOME}/.cache/huggingface:/root/.cache/huggingface"
+      # Uncomment to keep the downloaded FAISS index in ./data on the host. The
+      # chatbot still downloads the index from GCS on every start.
+      # - "./data:/app/data"
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 6
+
+  # Local LLM server (Ollama). Only starts with --profile local-llm, so people
+  # using a hosted model never start a GPU container. The chatbot reaches it at
+  # http://inference:11434/v1 (models.local.base_url in rag_config.yml).
+  inference:
+    image: ceo-inference:latest
+    build:
+      context: .
+      dockerfile: services/ceo_inference/Dockerfile
+    ports:
+      - "11434:11434"
+    volumes:
+      # Keep downloaded models on the host so each model is downloaded once.
+      - "${HOME}/.ollama:/root/.ollama"
+    environment:
+      # Must match models.local.model in conf/base/rag_config.yml.
+      OLLAMA_MODEL: llama3.1:8b-instruct-q4_K_M
+    profiles: [local-llm]
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
