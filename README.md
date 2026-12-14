@@ -357,16 +357,16 @@ has synced new docs.
 The pipeline step requires additional packages (PyTorch, LangChain, sentence-transformers, etc.):
 
 ```bash
-uv sync --extra pipeline
+uv sync --package ceo_build_index
 ```
 
 If you have an NVIDIA GPU and want GPU-accelerated FAISS, use `pipeline-gpu` instead:
 
 ```bash
-uv sync --extra pipeline-gpu
+uv sync --package ceo_build_index_gpu
 ```
 
-> **Note on GPU PyTorch:** `pipeline-gpu` installs GPU-accelerated FAISS, but getting a CUDA-enabled PyTorch requires one extra step after `uv sync`. The command depends on your CUDA driver version - check with `nvidia-smi` (the "CUDA Version" field is the maximum your driver supports). See [pytorch.org/get-started/locally](https://pytorch.org/get-started/locally/) for the selector.
+> **Note on GPU PyTorch:** `ceo_build_index_gpu` installs GPU-accelerated FAISS, but getting a CUDA-enabled PyTorch requires one extra step after `uv sync`. The command depends on your CUDA driver version - check with `nvidia-smi` (the "CUDA Version" field is the maximum your driver supports). See [pytorch.org/get-started/locally](https://pytorch.org/get-started/locally/) for the selector.
 >
 > **CUDA 13.0 or newer** - PyTorch ships CUDA-enabled wheels directly to PyPI, so no custom index is needed:
 > ```bash
@@ -385,10 +385,10 @@ uv sync --extra pipeline-gpu
 To build the pipeline, it will run on your CPU by default, but it accepts args for other device types (See below). Run this command to build the index and upload it to GCS. The code block below **includes all commands required so far**
 
 ```bash
-uv sync --extra pipeline # or pipeline-gpu instead
+uv sync --package ceo_build_index # or ceo_build_index_gpu instead
 # uv pip install torch --index-url https://download.pytorch.org/whl/cu128
 # uv pip install torch # For CUDA >= 13
-uv run --extra pipeline python scripts/build_index.py #--device mps|cpu|cuda
+uv run build-index #--device mps|cpu|cuda  (GPU image: build-index-gpu)
 ```
 
 If there are local data stores, it will not be resynced. Remove the existing corpus before running the above command. -->
@@ -643,7 +643,7 @@ docker run --rm `
   ceo-build-index:latest
 ```
 
-The default entry point is `build-index` with `--device auto`, which falls through to CPU inside this image because the container has no GPU runtime. On CPU the embed step takes about 5-30 minutes for the ~300 RST files in the upstream CEO docs.
+The default command is `build-index --device cpu`, because this image has no GPU runtime. On CPU the embed step takes about 5-30 minutes for the ~300 RST files in the upstream CEO docs.
 
 You will see log lines like:
 
@@ -1011,6 +1011,9 @@ No output means the port is free. Otherwise the last column names the program. A
 `docker-compose.yml` at the repo root wires all the services together so you do not
 have to manage `docker run` flags by hand.
 
+Compose builds the same images, with the same names, as the `docker build` commands above
+(for example `ceo-rag-chatbot:latest`). The image names do not depend on your folder name.
+
 **Start the chatbot** (builds the image if needed):
 
 ```bash
@@ -1135,22 +1138,34 @@ or firewall.
 
 ## Tests
 
-Run the full unit test suite with:
+Run all tests with:
 
 ```bash
 uv run pytest
 ```
 
-You should see all tests pass with no errors. No GCS credentials, model
-downloads, or internet connection are required — all external services are
+This command also runs two live scenario files that need a reachable LLM
+(`test_ceo_docs_citations.py` and `test_collect_earth_scenarios.py`). They fail
+without one. To run only the unit tests, use:
+
+```bash
+uv run pytest tests/app tests/chatbot tests/core tests/ingest tests/build_index tests/test_storage.py
+```
+
+You should see all unit tests pass with no errors. No GCS credentials, model
+downloads, or internet connection are required. All external services are
 replaced with fakes.
 
 The files at the root of `tests/` (`test_rag.py`, `simulate_conversation.py`,
 `test_ceo_docs_citations.py`, `test_collect_earth_scenarios.py`,
-`vector_db_exists.py`) are **live integration scripts**. They require a running
-chatbot or a local FAISS index and are not collected by `uv run pytest`. Run
-them directly with `uv run python tests/<filename>.py` when you want to
-exercise the full pipeline against real data.
+`vector_db_exists.py`) are **live scripts**. They need a running chatbot, a
+local FAISS index, or a reachable LLM. To run a scenario file against the
+local model, start the `inference` service and set `models.local.base_url` to
+`http://localhost:11434/v1`. Then run:
+
+```bash
+uv run pytest tests/test_collect_earth_scenarios.py
+```
 
 ### What is covered
 

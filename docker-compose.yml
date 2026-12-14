@@ -39,6 +39,7 @@
 
 services:
   ingest:
+    image: ceo-ingest-docs:latest
     build:
       context: .
       dockerfile: services/ceo_ingest_docs/Dockerfile
@@ -53,6 +54,7 @@ services:
     restart: "no"
 
   pipeline:
+    image: ceo-build-index:latest
     build:
       context: .
       dockerfile: services/ceo_build_index/Dockerfile
@@ -71,6 +73,7 @@ services:
         condition: service_completed_successfully
 
   pipeline-gpu:
+    image: ceo-build-index-gpu:latest
     build:
       context: .
       dockerfile: services/ceo_build_index_gpu/Dockerfile
@@ -96,6 +99,7 @@ services:
               capabilities: [gpu]
 
   chatbot:
+    image: ceo-rag-chatbot:latest
     build:
       context: .
       dockerfile: services/ceo_rag_chatbot/Dockerfile
@@ -130,6 +134,7 @@ services:
   # using a hosted model never start a GPU container. The chatbot reaches it at
   # http://inference:11434/v1 (models.local.base_url in rag_config.yml).
   inference:
+    image: ceo-inference:latest
     build:
       context: .
       dockerfile: services/ceo_inference/Dockerfile
