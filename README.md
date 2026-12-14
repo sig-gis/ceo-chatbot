@@ -1014,13 +1014,60 @@ have to manage `docker run` flags by hand.
 Compose builds the same images, with the same names, as the `docker build` commands above
 (for example `ceo-rag-chatbot:latest`). The image names do not depend on your folder name.
 
-**Start the chatbot** (builds the image if needed):
+Every service has a profile. Pass `--profile` to choose what starts:
+
+| Profile | Services it starts |
+|---|---|
+| `chatbot` | `chatbot` |
+| `local-llm` | `chatbot`, `inference` |
+| `jobs` | `ingest`, `pipeline` |
+| `jobs-gpu` | `ingest`, `pipeline-gpu` |
+
+> **Note on credentials:** `GOOGLE_APPLICATION_CREDENTIALS` in `.env` must be an
+> absolute path. Docker Compose does not expand tilde (`~/...`). Use the full path,
+> for example `/home/yourname/.config/gcloud/application_default_credentials.json`.
+
+Run the steps in this order.
+
+#### Step 1: Build the index (`jobs` or `jobs-gpu`)
+
+The chatbot downloads the index from GCS when it starts, so build the index first.
+
+**CPU pipeline** (ingest docs, then build the FAISS index):
 
 ```bash
-docker compose up
+docker compose --profile jobs run --rm pipeline
 ```
 
-**Start the chatbot with the local LLM** (needs an NVIDIA GPU; see [Local LLM inference server (Ollama)](#local-llm-inference-server-ollama) for prerequisites):
+The `jobs` profile starts only the one-shot jobs. This command runs the ingest job first and waits for it to
+finish. Then it runs the pipeline job and exits with the pipeline's exit code, which is
+useful in CI. `--rm` removes the pipeline container when it finishes. The last line printed is the GCS path of the uploaded index.
+
+**GPU pipeline** (same pipeline, CUDA-accelerated):
+
+```bash
+docker compose --profile jobs-gpu run --rm pipeline-gpu
+```
+
+You should see `Using device: cuda` near the start, and the last line is the GCS path of the uploaded index.
+
+**Run a single job.** `--no-deps` skips the ingest job:
+
+```bash
+docker compose --profile jobs run --rm ingest
+docker compose --profile jobs run --rm --no-deps pipeline
+docker compose --profile jobs-gpu run --rm --no-deps pipeline-gpu
+```
+
+#### Step 2: Start the chatbot (`chatbot` or `local-llm`)
+
+**Hosted model** (for example `active_model: gemini`). No GPU is needed:
+
+```bash
+docker compose --profile chatbot up
+```
+
+**Local model** (needs an NVIDIA GPU; see [Local LLM inference server (Ollama)](#local-llm-inference-server-ollama) for prerequisites). This starts the chatbot and the local LLM server:
 
 ```bash
 docker compose --profile local-llm up
@@ -1028,7 +1075,23 @@ docker compose --profile local-llm up
 
 This also starts the `inference` service (the Ollama server). Use it when `active_model` in `conf/base/rag_config.yml` is `local`, the repo default. The first start downloads the model (about 5 GB) into `~/.ollama`. You should see `Model ... loaded into memory` from `inference-1`, then `local model ... state: loaded` from `chatbot-1`. Until then, the chatbot answers questions with a "not ready yet" message. The model name is set by `OLLAMA_MODEL` in `docker-compose.yml` and must match `models.local.model` in `rag_config.yml`.
 
-With a hosted model (for example `active_model: gemini`), plain `docker compose up` is enough and no GPU is needed.
+Both commands build the image if needed. Then check that the chatbot is running (see [Check it is running](#check-it-is-running)):
+
+```bash
+curl http://localhost:8080/healthz
+```
+
+You should see `{"status":"ready"}`. With the local model, you also see `"model_state":"loaded"`.
+
+#### Step 3: Stop and remove everything
+
+```bash
+docker compose --profile '*' down
+```
+
+Each container and the network are listed as `Removed`. `--profile '*'` removes the chatbot, job and `inference` containers and the network. Downloaded models stay in `~/.ollama` for next time.
+
+#### Other tasks
 
 **What happens if the local model stops.** The chatbot checks the inference server every 5 seconds. To see this, stop the server in another terminal:
 
@@ -1058,61 +1121,14 @@ docker compose restart chatbot
 
 Why this matters: the chatbot reads the config once at startup, so a restart is needed, but no image rebuild. The chatbot logs `chatbot ready in ...s` again. With a hosted model, `curl http://localhost:8080/healthz` shows `{"status":"ready"}` with no `model_state`, because only the local model is checked. If you switch to `local`, start the inference server first with `docker compose --profile local-llm up -d inference`. To free the GPU after switching away from `local`, run `docker compose stop inference`.
 
-**Run the CPU data pipeline** (ingest docs, then build the FAISS index):
-
-```bash
-docker compose --profile jobs run --rm pipeline
-```
-
-Both one-shot jobs run under the `jobs` profile so they never start accidentally with a
-plain `docker compose up`. This command runs the ingest job first and waits for it to
-finish. Then it runs the pipeline job and exits with the pipeline's exit code, which is
-useful in CI. It does not start the chatbot. `--rm` removes the pipeline container when
-it finishes.
-
-**Run the GPU data pipeline** (same pipeline, CUDA-accelerated):
-
-```bash
-docker compose --profile jobs-gpu run --rm pipeline-gpu
-```
-
-To rebuild only the index on the GPU, without running ingest again:
-
-```bash
-docker compose --profile jobs-gpu run --rm --no-deps pipeline-gpu
-```
-
-`--no-deps` skips the ingest job and `--rm` removes the container when it finishes. You should see `Using device: cuda` near the start, and the last line is the GCS path of the uploaded index.
-
-**Run a single job** without the other:
-
-```bash
-docker compose --profile jobs run --rm ingest
-docker compose --profile jobs run --rm --no-deps pipeline
-```
-
-`--no-deps` stops the pipeline command from running the ingest job first.
-
 **Rebuild images after code changes:**
 
 ```bash
 docker compose --profile '*' build
-docker compose up --build
+docker compose --profile chatbot up --build
 ```
 
-A plain `docker compose build` builds only the chatbot image. `--profile '*'` builds all images, including the job images and `inference`.
-
-**Stop and remove everything:**
-
-```bash
-docker compose --profile '*' down
-```
-
-Each container and the network are listed as `Removed`. Include `--profile '*'` so the job containers and the `inference` container are removed too; a plain `docker compose down` only removes services without a profile. Downloaded models stay in `~/.ollama` for next time.
-
-> **Note on credentials:** `GOOGLE_APPLICATION_CREDENTIALS` in `.env` must be an
-> absolute path. Docker Compose does not expand tilde (`~/...`). Use the full path,
-> for example `/home/yourname/.config/gcloud/application_default_credentials.json`.
+`--profile '*'` builds all images, including the job images and `inference`.
 
 ### Common errors
 

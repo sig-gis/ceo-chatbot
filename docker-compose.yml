@@ -4,8 +4,10 @@
 #
 # Usage:
 #
-#   Start the chatbot (default -- no profile needed):
-#     docker compose up
+#   Every service has a profile, so pass --profile with `up`.
+#
+#   Start the chatbot only:
+#     docker compose --profile chatbot up
 #
 #   Start the chatbot plus the local Ollama inference server (needs an NVIDIA GPU):
 #     docker compose --profile local-llm up
@@ -24,9 +26,9 @@
 #     docker compose --profile jobs run --rm ingest
 #     docker compose --profile jobs run --rm --no-deps pipeline
 #
-#   Rebuild all images after code changes (plain `build` builds only the chatbot):
+#   Rebuild all images after code changes:
 #     docker compose --profile '*' build
-#     docker compose up --build
+#     docker compose --profile chatbot up --build
 #
 #   Stop and remove all containers, including job and inference containers:
 #     docker compose --profile '*' down
@@ -53,7 +55,7 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
     # ingest is a one-shot job. It runs in the "jobs" and "jobs-gpu" profiles
     # so it can be shared as a prerequisite for both pipeline variants.
-    profiles: [jobs, jobs-gpu]
+    profiles: [jobs, jobs-gpu, ingest]
     restart: "no"
 
   pipeline:
@@ -106,6 +108,7 @@ services:
     build:
       context: .
       dockerfile: services/ceo_rag_chatbot/Dockerfile
+    profiles: [chatbot, local-llm]
     ports:
       - "8080:8080"
     env_file: .env
