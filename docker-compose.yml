@@ -15,18 +15,21 @@
 #     docker compose restart chatbot
 #
 #   Run the full CPU pipeline (ingest then build-index), then exit:
-#     docker compose --profile jobs up --exit-code-from pipeline
-#
-#   Run the full GPU pipeline (ingest then build-index-gpu), then exit:
-#     docker compose --profile jobs-gpu up --exit-code-from pipeline-gpu
-#
-#   Run a single job:
-#     docker compose --profile jobs run --rm ingest
 #     docker compose --profile jobs run --rm pipeline
 #
-#   Rebuild images after code changes:
-#     docker compose build
+#   Run the full GPU pipeline (ingest then build-index-gpu), then exit:
+#     docker compose --profile jobs-gpu run --rm pipeline-gpu
+#
+#   Run a single job (--no-deps skips ingest):
+#     docker compose --profile jobs run --rm ingest
+#     docker compose --profile jobs run --rm --no-deps pipeline
+#
+#   Rebuild all images after code changes (plain `build` builds only the chatbot):
+#     docker compose --profile '*' build
 #     docker compose up --build
+#
+#   Stop and remove all containers, including job and inference containers:
+#     docker compose --profile '*' down
 #
 # Credentials:
 #   All three services need access to Google Cloud. The compose file reads

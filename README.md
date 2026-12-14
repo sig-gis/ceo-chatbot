@@ -1061,17 +1061,19 @@ Why this matters: the chatbot reads the config once at startup, so a restart is 
 **Run the CPU data pipeline** (ingest docs, then build the FAISS index):
 
 ```bash
-docker compose --profile jobs up --exit-code-from pipeline
+docker compose --profile jobs run --rm pipeline
 ```
 
 Both one-shot jobs run under the `jobs` profile so they never start accidentally with a
-plain `docker compose up`. `--exit-code-from pipeline` makes the command exit when the
-pipeline job finishes and forwards its exit code, which is useful in CI.
+plain `docker compose up`. This command runs the ingest job first and waits for it to
+finish. Then it runs the pipeline job and exits with the pipeline's exit code, which is
+useful in CI. It does not start the chatbot. `--rm` removes the pipeline container when
+it finishes.
 
 **Run the GPU data pipeline** (same pipeline, CUDA-accelerated):
 
 ```bash
-docker compose --profile jobs-gpu up --exit-code-from pipeline-gpu
+docker compose --profile jobs-gpu run --rm pipeline-gpu
 ```
 
 To rebuild only the index on the GPU, without running ingest again:
@@ -1086,23 +1088,27 @@ docker compose --profile jobs-gpu run --rm --no-deps pipeline-gpu
 
 ```bash
 docker compose --profile jobs run --rm ingest
-docker compose --profile jobs run --rm pipeline
+docker compose --profile jobs run --rm --no-deps pipeline
 ```
+
+`--no-deps` stops the pipeline command from running the ingest job first.
 
 **Rebuild images after code changes:**
 
 ```bash
-docker compose build
+docker compose --profile '*' build
 docker compose up --build
 ```
+
+A plain `docker compose build` builds only the chatbot image. `--profile '*'` builds all images, including the job images and `inference`.
 
 **Stop and remove everything:**
 
 ```bash
-docker compose --profile local-llm down
+docker compose --profile '*' down
 ```
 
-Each container and the network are listed as `Removed`. Include `--profile local-llm` so the `inference` container is removed too; a plain `docker compose down` only removes services without a profile. Downloaded models stay in `~/.ollama` for next time.
+Each container and the network are listed as `Removed`. Include `--profile '*'` so the job containers and the `inference` container are removed too; a plain `docker compose down` only removes services without a profile. Downloaded models stay in `~/.ollama` for next time.
 
 > **Note on credentials:** `GOOGLE_APPLICATION_CREDENTIALS` in `.env` must be an
 > absolute path. Docker Compose does not expand tilde (`~/...`). Use the full path,
